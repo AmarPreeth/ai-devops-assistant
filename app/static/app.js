@@ -136,8 +136,12 @@ async function checkServer() {
 // The prompts ask the AI to answer under fixed headings. We split the
 // answer at those headings and draw one box per heading.
 const HEADINGS = ["WHAT HAPPENED", "LIKELY ROOT CAUSE", "HOW TO FIX IT", "HOW TO PREVENT IT",
-                  "SUMMARY", "BUGS AND RISKS", "IMPROVEMENTS", "VERDICT"];
-const RISK_HEADINGS = ["LIKELY ROOT CAUSE", "BUGS AND RISKS"];
+                  "SUMMARY", "BUGS AND RISKS", "IMPROVEMENTS", "VERDICT",
+                  "SECURITY FINDINGS", "EVIDENCE", "RECOMMENDED ACTIONS", "OVERALL STATUS", "KEY EVENTS",
+                  "WHAT TO WATCH", "ERROR GROUPS", "MOST URGENT", "TIMELINE", "TURNING POINT",
+                  "PERFORMANCE PROBLEMS", "LIKELY BOTTLENECK", "SUGGESTED CHANGES",
+                  "INCIDENT SUMMARY", "IMPACT", "ROOT CAUSE", "ACTION ITEMS"];
+const RISK_HEADINGS = ["LIKELY ROOT CAUSE", "BUGS AND RISKS", "SECURITY FINDINGS", "ROOT CAUSE"];
 const FINAL_HEADINGS = ["HOW TO PREVENT IT", "VERDICT"];
 
 function splitIntoSections(answer) {
@@ -287,7 +291,8 @@ async function withBusyButton(button, box, work) {
 // Wire up one big text box: counter, run button, Ctrl+Enter, Clear.
 function setUpEditor(prefix, run) {
   const input = byId(prefix + "-input"), counter = byId(prefix + "-count");
-  const updateCount = () => { counter.textContent = input.value.length.toLocaleString() + " / 20,000"; };
+  const limit = prefix === "log" ? "2,000,000" : "20,000";
+  const updateCount = () => { counter.textContent = input.value.length.toLocaleString() + " / " + limit; };
   input.addEventListener("input", updateCount);
   input.addEventListener("keydown", (event) => { if (event.ctrlKey && event.key === "Enter") run(); });
   byId(prefix + "-button").addEventListener("click", run);
@@ -312,7 +317,47 @@ function setUpAnalysis(prefix, url, title, sample) {
   });
   byId(prefix + "-sample").addEventListener("click", () => { input.value = sample; updateCount(); });
 }
-setUpAnalysis("log", "/api/analyze-log", "Log explanation", SAMPLE_LOG);
+// ----- Explain logs: has a task list and can load a large file -----
+const MAX_LOG_CHARS = 2000000;     // same limit as in main.py
+let uploadedLog = "";              // text of a chosen file ("" = use the text box)
+
+(function setUpLogs() {
+  const input = byId("log-input"), box = byId("log-result"), task = byId("log-task");
+  const file = byId("log-file"), counter = byId("log-count");
+
+  const updateCount = setUpEditor("log", async function () {
+    const text = uploadedLog || input.value;
+    if (!text.trim()) { showError(box, "Please paste a log or choose a file first."); return; }
+    if (text.length > MAX_LOG_CHARS) { showError(box, "The log is longer than 2,000,000 characters."); return; }
+    const label = task.options[task.selectedIndex].text;
+    await withBusyButton(byId("log-button"), box, async function () {
+      const reply = await api("POST", "/api/analyze-log", { text: text, task: task.value });
+      if (!reply.ok) { showError(box, reply.message); return; }
+      drawAnswer(box, label, reply.data.kind, reply.data.mode, reply.data.result);
+      if (reply.data.note) box.insertBefore(make("div", "notice", reply.data.note), box.children[1]);
+      refreshHistory();
+    });
+  });
+
+  function forgetFile() { uploadedLog = ""; input.readOnly = false; file.value = ""; }
+
+  byId("log-upload").addEventListener("click", () => file.click());
+  file.addEventListener("change", async function () {
+    if (!file.files.length) return;
+    const chosen = file.files[0], text = await chosen.text();
+    if (text.length > MAX_LOG_CHARS) { showError(box, "That file is longer than 2,000,000 characters."); return; }
+    // Show only the start: putting millions of characters in a text box is very slow.
+    uploadedLog = text;
+    input.readOnly = true;
+    input.value = "File loaded: " + chosen.name + "\nPreview (the whole file will be analysed):\n\n" + text.slice(0, 2000);
+    counter.textContent = text.length.toLocaleString() + " / 2,000,000";
+    box.style.display = "none";
+  });
+  byId("log-clear").addEventListener("click", forgetFile);
+  byId("log-sample").addEventListener("click", function () {
+    forgetFile(); input.value = SAMPLE_LOG; updateCount();
+  });
+})();
 setUpAnalysis("code", "/api/review-code", "Code review", SAMPLE_CODE);
 
 // ---------------------------------------------------------------------

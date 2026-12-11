@@ -42,6 +42,44 @@ HOW TO PREVENT IT
 Only use information found in the logs. If the logs do not contain enough
 information, say so instead of guessing."""
 
+def _task_prompt(role: str, headings: str) -> str:
+    return (
+        f"You are {role}. You will receive application or server logs.\n"
+        "Answer using exactly these headings, each on its own line, in plain text:\n\n"
+        f"{headings}\n\n"
+        "Only use information found in the logs. Quote the line that supports each point. "
+        "If the logs do not contain enough information, say so instead of guessing."
+    )
+
+
+# What the user can ask the app to do with a log: key -> (label, prompt).
+LOG_TASKS = {
+    "root_cause": ("Find the root cause", LOG_PROMPT),
+    "security": ("Security review", _task_prompt(
+        "a security analyst",
+        "SECURITY FINDINGS\n(suspicious activity, most serious first, or say there is none)\n"
+        "EVIDENCE\n(IP addresses, users and log lines)\nRECOMMENDED ACTIONS\n(numbered steps)")),
+    "summary": ("Health summary", _task_prompt(
+        "a DevOps engineer",
+        "OVERALL STATUS\n(HEALTHY, DEGRADED or DOWN, with one reason)\nKEY EVENTS\n(short list)\n"
+        "WHAT TO WATCH\n(1-3 points)")),
+    "errors": ("List and group errors", _task_prompt(
+        "a DevOps engineer",
+        "ERROR GROUPS\n(each different error: how many times, first and last time, affected part)\n"
+        "MOST URGENT\n(which group to handle first and why)")),
+    "timeline": ("Build a timeline", _task_prompt(
+        "an incident investigator",
+        "TIMELINE\n(important events in time order, one per line)\n"
+        "TURNING POINT\n(the first event after which things went wrong, if there is one)")),
+    "performance": ("Performance check", _task_prompt(
+        "a performance engineer",
+        "PERFORMANCE PROBLEMS\n(slow requests, timeouts, resource limits)\nLIKELY BOTTLENECK\n"
+        "SUGGESTED CHANGES\n(numbered steps)")),
+    "incident_report": ("Write an incident report", _task_prompt(
+        "a site reliability engineer writing a blameless incident report",
+        "INCIDENT SUMMARY\nIMPACT\nROOT CAUSE\nTIMELINE\nACTION ITEMS")),
+}
+
 CODE_PROMPT = """You are a careful senior software engineer doing a code review.
 You will receive source code or a code diff.
 Answer using exactly these four headings, in plain text:
@@ -117,6 +155,11 @@ def ask_llm_messages(messages: list[dict]) -> str:
         data = response.json()
         return data["choices"][0]["message"]["content"].strip()
     except httpx.HTTPStatusError as error:
+        if error.response.status_code in (413, 429):
+            raise AIError(
+                "The AI provider's usage limit was reached. Wait a minute and try again, "
+                "or lower the LOG_AI_CHARS setting."
+            ) from error
         raise AIError(
             f"The AI provider replied with error {error.response.status_code}. "
             "Check LLM_API_KEY, LLM_BASE_URL and LLM_MODEL."
@@ -229,10 +272,10 @@ def is_ai_configured() -> bool:
     return bool(os.getenv("LLM_API_KEY"))
 
 
-def explain_log(log_text: str) -> tuple[str, str]:
+def explain_log(log_text: str, task: str = "root_cause") -> tuple[str, str]:
     if not is_ai_configured():
         return demo_log_answer(log_text), "demo"
-    return ask_llm(LOG_PROMPT, log_text), "ai"
+    return ask_llm(LOG_TASKS[task][1], log_text), "ai"
 
 
 def review_code(code_text: str) -> tuple[str, str]:

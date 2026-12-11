@@ -52,13 +52,24 @@
       <!-- ----- Explain logs ----- -->
       <section id="log-panel" class="panel active">
         <h2>Explain logs</h2>
-        <p class="hint">Paste application logs or an error message. You get what happened, the likely root cause, the fix and how to prevent it.</p>
+        <p class="hint">Paste a log or upload a file (up to 2,000,000 characters), then choose what to do with it. Large logs are condensed before the AI reads them.</p>
         <div class="editor">
-          <div class="editor-bar"><div class="lights"><span></span><span></span><span></span></div><span class="mono">application.log</span><span class="spacer"></span><span id="log-count">0 / 20,000</span></div>
+          <div class="editor-bar"><div class="lights"><span></span><span></span><span></span></div><span class="mono">application.log</span><span class="spacer"></span><span id="log-count">0 / 2,000,000</span></div>
           <textarea id="log-input" class="mono" spellcheck="false" placeholder="Paste logs here, or click &quot;Load sample&quot; below..."></textarea>
         </div>
         <div class="actions">
-          <button class="primary" id="log-button">Explain</button>
+          <button class="primary" id="log-button">Analyze</button>
+          <select id="log-task" aria-label="What to do with the log">
+            <option value="root_cause">Find the root cause</option>
+            <option value="security">Security review</option>
+            <option value="summary">Health summary</option>
+            <option value="errors">List and group errors</option>
+            <option value="timeline">Build a timeline</option>
+            <option value="performance">Performance check</option>
+            <option value="incident_report">Write an incident report</option>
+          </select>
+          <button class="secondary" id="log-upload">Upload file</button>
+          <input type="file" id="log-file" accept=".log,.txt,.csv,.json,.jsonl" hidden>
           <button class="secondary" id="log-sample">Load sample</button>
           <button class="secondary" id="log-clear">Clear</button>
           <span class="kbd">Ctrl + Enter to run</span>

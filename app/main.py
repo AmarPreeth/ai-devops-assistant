@@ -43,7 +43,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import ai, database, github_bot
+from app import ai, database, github_bot, logtools
 
 # Read settings from a local ".env" file (if there is one) into
 # environment variables. On the cloud we set them in the dashboard instead.
@@ -51,6 +51,7 @@ load_dotenv()
 
 STATIC_FOLDER = Path(__file__).parent / "static"
 MAX_INPUT_CHARS = 20000   # refuse very large inputs (cost and speed)
+MAX_LOG_CHARS = 2_000_000  # logs may be much larger: they are condensed first
 MAX_TOOL_CHARS = 24000    # instructions + resources of one tool run
 CHAT_MEMORY = 12          # how many recent chat messages are sent to the AI
 
@@ -75,6 +76,13 @@ app.mount("/static", StaticFiles(directory=STATIC_FOLDER), name="static")
 
 class TextInput(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_INPUT_CHARS)
+
+
+class LogInput(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_LOG_CHARS)
+    # What to do with the log. The keys must match ai.LOG_TASKS.
+    task: Literal["root_cause", "security", "summary", "errors",
+                  "timeline", "performance", "incident_report"] = "root_cause"
 
 
 class ChatMessage(BaseModel):
@@ -144,8 +152,14 @@ def run_and_save(kind: str, input_text: str, ask_ai) -> dict:
 
 
 @app.post("/api/analyze-log")
-def analyze_log(body: TextInput):
-    return run_and_save("log", body.text, lambda: ai.explain_log(body.text))
+def analyze_log(body: LogInput):
+    # Hide secrets, then shrink the log if it is too big for the AI.
+    # Only this prepared text is sent to the AI and saved in History.
+    prepared, note = logtools.condense(logtools.redact(body.text), body.task)
+    reply = run_and_save("log", prepared, lambda: ai.explain_log(prepared, body.task))
+    if note:
+        reply["note"] = note
+    return reply
 
 
 @app.post("/api/review-code")
